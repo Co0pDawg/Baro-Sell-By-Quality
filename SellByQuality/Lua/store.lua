@@ -527,8 +527,9 @@ local function apply_owned_split_to_row(store, item_component, owned_label, upda
 
     if update_tooltip and item_component.ToolTip ~= nil then
         local existing_tip = localized_value(item_component.ToolTip.NestedStr or item_component.ToolTip)
-        if existing_tip ~= "" and not existing_tip:find(formatted.full, 1, true) then
-            item_component.ToolTip = make_rich_string(existing_tip .. "\n" .. formatted.full, true)
+        -- The vanilla tooltip already gives the total, so only the breakdown is added.
+        if existing_tip ~= "" and not existing_tip:find(formatted.breakdown, 1, true) then
+            item_component.ToolTip = make_rich_string(existing_tip .. "\n" .. formatted.breakdown, true)
         end
     end
 end

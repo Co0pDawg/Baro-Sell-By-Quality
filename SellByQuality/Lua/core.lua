@@ -6,7 +6,10 @@ local M = {}
 
 M.RECENT_SOLD_TTL = 10 -- seconds to withhold recently sent IDs on multiplayer clients
 
-local RICH_DELIM = "\226\128\150" -- U+2016 '‖' (Barotrauma RichTextData.definitionIndicator)
+-- Non-ASCII markers must be literals, never byte escapes: MoonSharp strings are .NET strings, so
+-- "‖" read from this file is one character, matching the game's text, while "\226\128\150" is three.
+local RICH_DELIM = "‖" -- U+2016 (Barotrauma RichTextData.definitionIndicator)
+local WIDE_OPEN, WIDE_CLOSE = "（", "）"
 
 -- Helpers -----------------------------------------------------------------------------------------
 
@@ -66,9 +69,8 @@ local function unwrap_parens_plain(s)
     local open_p, close_p
     if trimmed:sub(1, 1) == "(" and trimmed:sub(-1) == ")" then
         open_p, close_p = "(", ")"
-    elseif trimmed:sub(1, 3) == "\239\188\136" and trimmed:sub(-3) == "\239\188\137" then
-        -- Full-width '（' and '）' (UTF-8)
-        open_p, close_p = "\239\188\136", "\239\188\137"
+    elseif trimmed:sub(1, #WIDE_OPEN) == WIDE_OPEN and trimmed:sub(-#WIDE_CLOSE) == WIDE_CLOSE then
+        open_p, close_p = WIDE_OPEN, WIDE_CLOSE
     else
         return trimmed
     end
@@ -599,7 +601,7 @@ end
 -- * short_labels: map { [q] = short localized label } (e.g. "Normal", "Good", "Masterwork")
 -- * fits_fn: optional function(text) -> boolean returning true if text fits in the row width
 -- Returns nil if no owned copy is above Normal (leave vanilla text untouched), otherwise:
---   { display = string, full = string, fits = boolean }
+--   { display = string, breakdown = string (every quality, for the tooltip), fits = boolean }
 function M.format_owned_split(base_text, vanilla_total, high_counts, short_labels, fits_fn)
     if type(base_text) ~= "string" or base_text == "" then return nil end
     if type(vanilla_total) ~= "number" or vanilla_total <= 0 then return nil end
@@ -644,25 +646,25 @@ function M.format_owned_split(base_text, vanilla_total, high_counts, short_label
     end
 
     local named_parts = {}
-    local compact_parts = {}
+    local higher_parts = {} -- without Normal, which the total already implies
     for _, entry in ipairs(entries) do
         local label = (short_labels and short_labels[entry.q]) or ("Q" .. tostring(entry.q))
-        named_parts[#named_parts + 1] = tostring(entry.count) .. " " .. label
-        compact_parts[#compact_parts + 1] = tostring(entry.count) .. " Q" .. tostring(entry.q)
+        local part = tostring(entry.count) .. " " .. label
+        named_parts[#named_parts + 1] = part
+        if entry.q > 0 then
+            higher_parts[#higher_parts + 1] = part
+        end
     end
 
-    local full_text = base_text .. " (" .. table.concat(named_parts, ", ") .. ")"
+    local breakdown = table.concat(named_parts, ", ")
+    local full_text = base_text .. " (" .. breakdown .. ")"
     if fits_fn == nil or fits_fn(full_text) then
-        return { display = full_text, full = full_text, fits = true, }
+        return { display = full_text, breakdown = breakdown, fits = true, }
     end
 
-    local compact_text = base_text .. " (" .. table.concat(compact_parts, ", ") .. ")"
-    if fits_fn(compact_text) then
-        return { display = compact_text, full = full_text, fits = true, }
-    end
-
-    -- Still too wide: return compact_text with fits = false so the UI layer limits it cleanly.
-    return { display = compact_text, full = full_text, fits = false, }
+    -- Too wide: leave Normal out. If that is still too wide, the UI layer limits it cleanly.
+    local compact_text = base_text .. " (" .. table.concat(higher_parts, ", ") .. ")"
+    return { display = compact_text, breakdown = breakdown, fits = fits_fn(compact_text) == true, }
 end
 
 return M

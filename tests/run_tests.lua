@@ -80,7 +80,8 @@ end
 local core = dofile(core_path)
 
 run_test("core: quality label parsing (B2)", function()
-    local d = "\226\128\150" -- U+2016 '‖'
+    -- Literal, not byte escapes: on MoonSharp this is one character, as in the game's own strings.
+    local d = "‖"
     local p0 = core.parse_quality_label("[itemname] (Normal quality)", 0)
     eq("q0 plain", p0.plain, "Normal quality")
     eq("q0 rich", p0.rich, "Normal quality")
@@ -105,8 +106,8 @@ run_test("core: quality label parsing (B2)", function()
     eq("shipped format rich", ps.rich, d .. "color:gui.itemqualitycolornormal" .. d .. "Normal quality" .. d .. "end" .. d)
 
     -- Non-English full-width parentheses
-    local p_jp = core.parse_quality_label("\239\188\136\232\137\175\229\147\129\239\188\137[itemname]", 1)
-    eq("non-english plain", p_jp.plain, "\232\137\175\229\147\129")
+    local p_jp = core.parse_quality_label("（良品）[itemname]", 1)
+    eq("non-english plain", p_jp.plain, "良品")
 
     -- Empty fallback
     local p_empty = core.parse_quality_label("", 2)
@@ -300,16 +301,16 @@ run_test("core: B6 owned text formatting and shortening", function()
     eq("split display", r1.display, "Owned: 7 (5 Normal, 2 Masterwork)")
     eq("split fits", r1.fits, true)
 
-    -- Narrow width shortens to compact Q notation
-    local r2 = core.format_owned_split("Owned: 7", 7, { [3] = 2, }, short, function(s) return #s <= 24 end)
-    eq("compact display", r2.display, "Owned: 7 (5 Q0, 2 Q3)")
-    eq("compact full kept", r2.full, "Owned: 7 (5 Normal, 2 Masterwork)")
+    -- A narrow row leaves Normal out (the total implies it) and never uses quality codes
+    local r2 = core.format_owned_split("Owned: 7", 7, { [3] = 2, }, short, function(s) return #s <= 27 end)
+    eq("compact display", r2.display, "Owned: 7 (2 Masterwork)")
+    eq("compact breakdown kept", r2.breakdown, "5 Normal, 2 Masterwork")
     eq("compact fits", r2.fits, true)
 
     -- Extremely narrow width signals fits = false
     local r3 = core.format_owned_split("Owned: 7", 7, { [3] = 2, }, short, function(s) return #s <= 12 end)
     eq("very narrow fits false", r3.fits, false)
-    eq("very narrow full kept", r3.full, "Owned: 7 (5 Normal, 2 Masterwork)")
+    eq("very narrow breakdown kept", r3.breakdown, "5 Normal, 2 Masterwork")
 
     -- Normal derived from vanilla_total - sum_high even when vanilla_total includes undelivered items
     local r4 = core.format_owned_split("Owned: 6/7", 7, { [1] = 1, [3] = 2, }, short, nil)
@@ -540,12 +541,15 @@ local function new_env(opts)
         end,
     }
 
-    local d = "\226\128\150"
+    -- The four labels exactly as the game's English text ships them.
+    local function shipped_label(key, words)
+        return "[itemname] ‖color:gui.itemqualitycolor" .. key .. "‖(" .. words .. ")‖end‖"
+    end
     local localized_table = {
-        ["itemname.quality0"] = "[itemname] (Normal quality)",
-        ["itemname.quality1"] = "[itemname] (" .. d .. "color:100,200,100" .. d .. "Good quality" .. d .. "color:end" .. d .. ")",
-        ["itemname.quality2"] = "[itemname] (" .. d .. "color:80,160,255" .. d .. "Excellent quality" .. d .. "color:end" .. d .. ")",
-        ["itemname.quality3"] = "[itemname] (" .. d .. "color:255,180,50" .. d .. "Masterwork" .. d .. "color:end" .. d .. ")",
+        ["itemname.quality0"] = shipped_label("normal", "Normal quality"),
+        ["itemname.quality1"] = shipped_label("good", "Good quality"),
+        ["itemname.quality2"] = shipped_label("excellent", "Excellent quality"),
+        ["itemname.quality3"] = shipped_label("masterwork", "Masterwork quality"),
     }
     TextManager = {
         Get = function(tag)
@@ -1496,7 +1500,7 @@ run_test("SP Sell: B1-B7 UI, buttons, reconciliation, requested goods, B5 pick, 
     eq("knife has 2 quality lines", #qgroup._children, 2)
     eq("line 1 is Normal (lowest first)", qgroup._children[1]._children[1].Text.SanitizedValue, "Normal quality")
     eq("line 1 avail count is 2", qgroup._children[1]._children[2].Text.SanitizedValue, "2")
-    eq("line 2 is Masterwork", qgroup._children[2]._children[1].Text.SanitizedValue, "Masterwork")
+    eq("line 2 is Masterwork", qgroup._children[2]._children[1].Text.SanitizedValue, "Masterwork quality")
     eq("line 2 avail count is 2", qgroup._children[2]._children[2].Text.SanitizedValue, "2")
     check("knife row taller than vanilla", knife_row.Rect.Height > 80)
 
